@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cyber-Neon Runner Pro</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+            touch-action: none; /* Brauzerin default toxunuş hərəkətlərini bloklayır */
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 95%;
+            max-width: 800px;
+            aspect-ratio: 2 / 1;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            border: 3px solid #00f2ff;
+            box-shadow: 0 0 20px #00f2ff;
+            background-color: #000;
+            display: block;
+        }
+
+        .ui {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            font-size: clamp(18px, 5vw, 28px);
+            font-weight: bold;
+            text-shadow: 0 0 10px #00f2ff;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Oyun Sonu Modal Pəncərəsi */
+        #gameOverModal {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(10, 10, 10, 0.95);
+            border: 3px solid #ff0055;
+            padding: 40px;
+            text-align: center;
+            box-shadow: 0 0 40px #ff0055;
+            z-index: 100;
+            border-radius: 20px;
+            min-width: 250px;
+        }
+
+        #gameOverModal h2 {
+            color: #ff0055;
+            margin-top: 0;
+            font-size: 32px;
+            text-transform: uppercase;
+        }
+
+        #gameOverModal p {
+            font-size: 20px;
+            margin: 20px 0;
+        }
+
+        #restartBtn {
+            background: #00f2ff;
+            color: #000;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: 0.3s;
+            text-transform: uppercase;
+        }
+
+        #restartBtn:hover {
+            background: #fff;
+            box-shadow: 0 0 15px #00f2ff;
+        }
+
+        .instructions {
+            margin-top: 20px;
+            color: #666;
+            font-size: 14px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <div class="ui">XAL: <span id="score">0</span></div>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        
+        <div id="gameOverModal">
+            <h2>MƏĞLUB OLDUN!</h2>
+            <p>Xalın: <span id="finalScore">0</span></p>
+            <button id="restartBtn">YENİDƏN BAŞLA</button>
+        </div>
+    </div>
+
+    <div class="instructions">Tullanmaq üçün Ekrana Toxun və ya SPACE sıx!</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const modal = document.getElementById('gameOverModal');
+        const finalScoreText = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+
+        let score = 0;
+        let gameActive = true;
+        let speed = 6;
+        const obstacleColors = ['#ff0055', '#00ff44', '#ffea00', '#ff00ff', '#ffffff', '#0066ff'];
+
+        const player = {
+            x: 60,
+            y: 300,
+            width: 44,
+            height: 44,
+            color: '#00f2ff',
+            dy: 0,
+            jumpForce: 14,
+            gravity: 0.8,
+            grounded: false
+        };
+
+        let obstacles = [];
+
+        // Əsas idarəetmə funksiyası
+        function handleAction(e) {
+            if (e) {
+                // Əgər kliklənən element restart düyməsidirsə, tullanma funksiyasını işlətmə
+                if (e.target === restartBtn) return;
+                e.preventDefault();
+            }
+            
+            if (gameActive) {
+                if (player.grounded) {
+                    player.dy = -player.jumpForce;
+                    player.grounded = false;
+                }
+            } else {
+                // Oyun dayanıbsa və modal açıqdırsa, hər hansı toxunuşla reset etmək olar
+                if (modal.style.display === 'block') {
+                    resetGame();
+                }
+            }
+        }
+
+        // Event Listeners (Klaviatura, Siçan və Toxunuş)
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') handleAction(e);
+        });
+        
+        // Bu iki hadisə həm mobil, həm desktop kliklərini tutur
+        window.addEventListener('touchstart', handleAction, { passive: false });
+        window.addEventListener('mousedown', handleAction);
+
+        restartBtn.addEventListener('click', (e) => {
+            e.stopPropagation(); // Üst-üstə düşməni önləyir
+            resetGame();
+        });
+
+        function createObstacle() {
+            const isFlying = Math.random() > 0.7; // 30% şansla havada gəlsin
+            const height = Math.random() * 40 + 30;
+            const width = 30;
+            const color = obstacleColors[Math.floor(Math.random() * obstacleColors.length)];
+            
+            obstacles.push({
+                x: canvas.width,
+                y: isFlying ? canvas.height - height - 90 : canvas.height - height,
+                width: width,
+                height: height,
+                color: color,
+                passed: false
+            });
+        }
+
+        function resetGame() {
+            score = 0;
+            speed = 6;
+            obstacles = [];
+            gameActive = true;
+            player.y = 300;
+            player.dy = 0;
+            scoreElement.innerText = score;
+            modal.style.display = 'none';
+            requestAnimationFrame(update);
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Oyunçu fizikası
+            player.dy += player.gravity;
+            player.y += player.dy;
+
+            if (player.y + player.height > canvas.height) {
+                player.y = canvas.height - player.height;
+                player.dy = 0;
+                player.grounded = true;
+            }
+
+            // Oyunçunu çək
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = player.color;
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            ctx.shadowBlur = 0;
+
+            // Maneələri yarat
+            if (Math.random() < 0.02) {
+                if (obstacles.length === 0 || obstacles[obstacles.length - 1].x < canvas.width - 250) {
+                    createObstacle();
+                }
+            }
+
+            // Maneələri hərəkət etdir və çək
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= speed;
+
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = obs.color;
+                ctx.fillStyle = obs.color;
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.shadowBlur = 0;
+
+                // Toqquşma yoxlanışı (Hitbox)
+                if (
+                    player.x < obs.x + obs.width &&
+                    player.x + player.width > obs.x &&
+                    player.y < obs.y + obs.height &&
+                    player.y + player.height > obs.y
+                ) {
+                    gameOver();
+                }
+
+                // Xal qazanma və silmə
+                if (obs.x + obs.width < 0) {
+                    obstacles.splice(i, 1);
+                    score++;
+                    scoreElement.innerText = score;
+                    speed += 0.1; // Hər keçidlə oyun bir az da sürətlənir
+                }
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            finalScoreText.innerText = score;
+            modal.style.display = 'block';
+        }
+
+        // Oyunu başlat
+        update();
+    </script>
+</body>
+</html>
